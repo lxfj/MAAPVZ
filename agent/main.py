@@ -43,6 +43,8 @@ import create_yard_hits  # noqa: F401
 import jobset.runtime  # noqa: F401
 # 自动获取广告的ui位置，采用获取控件树的方式
 import get_ui # noqa: F401
+# 主线自动推图（beta）：MainlineConfig / MainlinePush
+import mainline_push  # noqa: F401
 
 
 BatchSwipe.load_coords('./assets/resource/coords.json')

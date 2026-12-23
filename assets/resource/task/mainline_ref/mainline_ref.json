@@ -1,0 +1,282 @@
+{
+    "option": {
+        "主线_起始世界": {
+            "type": "select",
+            "label": "起始世界",
+            "default_case": "神秘埃及",
+            "cases": [
+                {
+                    "name": "神秘埃及",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "神秘埃及"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "未来世界",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "未来世界"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "海盗港湾",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "海盗港湾"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "恐龙时代",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "恐龙时代"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "狂野西部",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "狂野西部"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "功夫世界",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "功夫世界"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "平安时代",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "平安时代"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "复兴时代",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "复兴时代"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "蒸汽时代",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "蒸汽时代"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "黑暗时代",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "黑暗时代"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "摩登时代",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "摩登时代"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "失落之城",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "失落之城"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "冰河世界",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "冰河世界"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "天空之城",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "天空之城"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "巨浪沙滩",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "巨浪沙滩"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "摇滚年代",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "摇滚年代"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "海底世界",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "海底世界"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "月球基地",
+                    "pipeline_override": {
+                        "主线推图_参数_世界": {
+                            "custom_action_param": {
+                                "世界": "月球基地"
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "主线_起始关卡": {
+            "type": "input",
+            "label": "起始关卡",
+            "description": "从这一关开始推（普通/困难同号）",
+            "inputs": [
+                {
+                    "name": "起始关卡",
+                    "pipeline_type": "int",
+                    "default": "1",
+                    "verify": "^([1-9]|[12][0-9]|30)$",
+                    "pattern_msg": "请输入 1-30 之间的整数"
+                }
+            ],
+            "pipeline_override": {
+                "主线推图_参数_关卡": {
+                    "custom_action_param": {
+                        "起始关卡": "{起始关卡}"
+                    }
+                }
+            }
+        },
+        "主线_模式": {
+            "type": "select",
+            "label": "模式",
+            "default_case": "普通",
+            "cases": [
+                {
+                    "name": "普通",
+                    "pipeline_override": {
+                        "主线推图_参数_模式": {
+                            "custom_action_param": {
+                                "模式": "normal"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "困难",
+                    "description": "月球基地为专家模式",
+                    "pipeline_override": {
+                        "主线推图_参数_模式": {
+                            "custom_action_param": {
+                                "模式": "hard"
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "主线_连续关数": {
+            "type": "input",
+            "label": "连续推图关数上限",
+            "description": "打完这么多关就停（失败重试不计）",
+            "inputs": [
+                {
+                    "name": "连续关数",
+                    "pipeline_type": "int",
+                    "default": "1",
+                    "verify": "^([1-9]|[12][0-9]|30)$",
+                    "pattern_msg": "请输入 1-30 之间的整数"
+                }
+            ],
+            "pipeline_override": {
+                "主线推图_参数_关数": {
+                    "custom_action_param": {
+                        "连续关数": "{连续关数}"
+                    }
+                }
+            }
+        },
+        "主线_失败重试": {
+            "type": "input",
+            "label": "失败重试次数",
+            "description": "同一关失败后重试几次，0=不重试",
+            "inputs": [
+                {
+                    "name": "失败重试",
+                    "pipeline_type": "int",
+                    "default": "1",
+                    "verify": "^[0-9]$",
+                    "pattern_msg": "请输入 0-9 之间的整数"
+                }
+            ],
+            "pipeline_override": {
+                "主线推图_参数_重试": {
+                    "custom_action_param": {
+                        "失败重试": "{失败重试}"
+                    }
+                }
+            }
+        }
+    }
+}

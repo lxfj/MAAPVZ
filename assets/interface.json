@@ -54,6 +54,8 @@
         // 活动合集 / 创意庭院：option 已拆到各自目录
         "./resource/task/activity/activity.json",
         "./resource/task/create_yard/create_yard.json",
+        // 主线自动推图(beta)
+        "./resource/task/mainline_ref/mainline_ref.json",
         //预设
         "./resource/task/preset/daily.json",
         "./resource/task/preset/endless.json",
@@ -154,6 +156,18 @@
             "description": "初次使用请打开作业集编辑器一次，随后切换为选择本地作业集。\n\n[作业集使用教学](https://daoyanxiaoz.github.io/Maapvz_User_md/%E6%97%A0%E5%B0%BD/%E4%BD%9C%E4%B8%9A%E9%9B%86%E4%BD%BF%E7%94%A8%E6%95%99%E7%A8%8B.html);[编辑网页](http://127.0.0.1:5000)",
             "option": [
                 "作业集模式"
+            ]
+        },
+        {
+            "name": "主线自动推图(beta)",
+            "entry": "主线推图_前置检查",
+            "description": "按攻略阵容自动推主线：选起始世界/关卡/模式后连续推图，失败可重试。阵容数据见 agent/mainline_lineups.json，用法与校准见 docs/zh_cn/主线自动推图.md。未实机校准前请先单关试跑。",
+            "option": [
+                "主线_起始世界",
+                "主线_起始关卡",
+                "主线_模式",
+                "主线_连续关数",
+                "主线_失败重试"
             ]
         },
         {
