@@ -5,7 +5,7 @@
 MainlineConfig 把 option 参数逐个合并进模块级配置，再由 MainlinePush
 执行整轮推图：
 
-    导航（星系 -> 世界 -> 关卡 -> 模式 -> 开始战斗，run_task 子链）
+    导航（星系 -> 世界 -> 关卡 -> 模式 -> 开始战斗）
     -> 选卡（复用 SelectPlants，阵容来自 mainline_lineups.json）
     -> 战斗循环（收阳光 + 按布局计划种植 + 能量豆 + 胜负检测）
     -> 胜利点「继续」推下一关 / 失败按配置重试
@@ -15,12 +15,12 @@ MainlineConfig 把 option 参数逐个合并进模块级配置，再由 Mainline
 阵容的关卡用该世界 generic 通用阵容兜底并打日志；传送带/小游戏/
 锁卡等 special 关卡不选卡，战斗只做收阳光 + 通用种植尝试。
 
-⚠️ 未实机验证：导航 OCR（世界名/关卡号/困难按钮）、失败结算文案、
-种植点击时序都需按 docs/zh_cn/主线自动推图.md 的校准清单实机校准。
+世界名与关卡号按国服 720p 校准。其他世界、困难模式及战斗时序仍需实测。
 坐标全部来自 agent/assets/resource/coords.json（1280x720 体系，
 与无尽/地宫共用），路径从 __file__ 相对推算。
 """
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -46,6 +46,21 @@ CONFIG = {
 LEVEL_TIMEOUT = 12 * 60
 # 能量豆使用间隔（秒）
 BEAN_INTERVAL = 45
+MAX_WORLD_SWIPES = 18
+MAX_MAP_SWIPES = 15
+
+# 保留任务选项和阵容表的键名，只归一化星系页实际出现的别名。
+_WORLD_CHARS = str.maketrans("盜灣搖滾龍機復興時來灘", "盗湾摇滚龙机复兴时来滩")
+_WORLD_ALIASES = {"恐龙危机": "恐龙时代", "摩登世界": "摩登时代"}
+
+
+def _world_name(text):
+    name = "".join(text.split()).translate(_WORLD_CHARS)
+    return _WORLD_ALIASES.get(name, name)
+
+
+class _Stopped(Exception):
+    """停止后立即退出当前调用栈，不触发重试。"""
 
 # 植物角色（决定布局列位；不在表里的按输出处理）
 SUN_PLANTS = {"向日葵", "原始向日葵", "双胞向日葵", "阳光菇", "阳光豆",
@@ -114,32 +129,48 @@ class _Pusher:
         self.lineups = _load_json(LINEUPS_FILE).get("worlds", {})
 
     # ---------- 基础动作 ----------
+    def check_active(self):
+        tasker = self.context.tasker
+        if tasker.stopping or not tasker.running:
+            raise _Stopped
+
+    def capture(self):
+        self.check_active()
+        image = self.ctl.post_screencap().wait().get()
+        self.check_active()
+        if image is None or not image.size:
+            raise RuntimeError("截图失败")
+        return image
+
     def click(self, xy, wait=0.15):
-        self.ctl.post_click(int(xy[0]), int(xy[1])).wait()
+        self.check_active()
+        if not self.ctl.post_click(int(xy[0]), int(xy[1])).wait().succeeded:
+            raise RuntimeError(f"点击失败 {xy}")
         if wait:
             time.sleep(wait)
 
     def swipe(self, begin, end, duration=120):
-        self.ctl.post_swipe(int(begin[0]), int(begin[1]),
-                            int(end[0]), int(end[1]),
-                            duration=duration).wait()
+        self.check_active()
+        job = self.ctl.post_swipe(int(begin[0]), int(begin[1]),
+                                  int(end[0]), int(end[1]), duration=duration)
+        if not job.wait().succeeded:
+            raise RuntimeError("滑动失败")
 
     def run_chain(self, entry, override=None):
+        self.check_active()
         try:
             cloned = self.context.clone()
         except Exception:
             cloned = self.context
         detail = cloned.run_task(entry, override or {})
-        return detail is not None
+        self.check_active()
+        return bool(detail and detail.status.succeeded)
 
-    def recognized(self, node):
-        try:
-            image = self.ctl.post_screencap().wait().get()
-            detail = self.context.run_recognition(node, image)
-            return bool(detail and detail.hit)
-        except Exception as e:
-            _log(f"识别 {node} 异常: {e}")
-            return False
+    def recognized(self, node, image=None):
+        if image is None:
+            image = self.capture()
+        detail = self.context.run_recognition(node, image)
+        return bool(detail and detail.hit)
 
     # ---------- 阵容与布局 ----------
     def lineup_for(self, world, mode, level):
@@ -158,6 +189,22 @@ class _Pusher:
         generic = w.get("generic") or []
         special = entry.get("special", []) if entry else []
         return generic, special, "世界通用阵容兜底（攻略缺逐关阵容）"
+
+    def fill_lineup(self, world, plants):
+        """选卡页需满 8 张才能开始战斗：逐关阵容优先，再按同世界
+        generic 顺序去重补齐（来源仍为攻略，不随机补卡）。"""
+        if len(plants) >= 8:
+            return plants[:8]
+        generic = (self.lineups.get(world) or {}).get("generic") or []
+        filled = list(plants)
+        for p in generic:
+            if len(filled) >= 8:
+                break
+            if p not in filled:
+                filled.append(p)
+        if len(filled) > len(plants):
+            _log(f"阵容 {len(plants)} 张不足 8，按 generic 补齐 -> {filled}")
+        return filled
 
     def layout_plan(self, plants):
         """生成种植计划 [(槽位序号0起, 列1-9, 行1-5), ...]，按优先级排序。
@@ -204,17 +251,103 @@ class _Pusher:
         return plan
 
     # ---------- 导航 ----------
+    def enter_world(self, world):
+        if self.recognized("主线_点击星系"):
+            if not self.run_chain("主线_点击星系"):
+                _log("点击星系入口失败")
+                return False
+        seen = set()
+        previous = None
+        stalled = 0
+        for step in range(MAX_WORLD_SWIPES + 1):
+            # 动画中读不到标签时只在原地重读，绝不在未知页面盲滑。
+            for attempt in range(3):
+                if attempt:
+                    time.sleep(0.5)
+                detail = self.context.run_recognition("主线_寻找世界", self.capture())
+                results = detail.all_results if detail else []
+                _log(f"寻找 {world}，已滑动 {step}/{MAX_WORLD_SWIPES}，"
+                     f"OCR={[r.text for r in results]}")
+                match = next((r for r in results if _world_name(r.text) in self.lineups), None)
+                if match:
+                    break
+            if not match:
+                _log("未能确认星系界面或世界名，停止寻找")
+                return False
+            current = _world_name(match.text)
+            if current == world:
+                # 名字下方不响应点击，确认中心世界后按浮岛主体。
+                if self.run_chain("主线_选择浮岛"):
+                    return True
+                _log(f"{world} 未出现可用的「进入」按钮，停止推图")
+                return False
+            if current != previous and current in seen:
+                _log(f"已绕回 {current}，没有找到 {world}")
+                return False
+            stalled = stalled + 1 if current == previous else 0
+            if stalled >= 2:
+                _log(f"连续滑动后仍停留在 {current}，停止寻找 {world}")
+                return False
+            if step == MAX_WORLD_SWIPES:
+                _log(f"滑动次数达到上限，未找到 {world}")
+                return False
+            seen.add(current)
+            previous = current
+            if not self.run_chain("主线_滑动寻找世界"):
+                _log(f"第 {step + 1} 次滑动失败，最后识别到 {match.text}")
+                return False
+
+    def visible_levels(self, image):
+        # 全图 OCR 容易漏掉小号数字。用星级定位，单独识别其上方的关卡号。
+        detail = self.context.run_recognition("主线_寻找关卡", image)
+        levels = {}
+        for item in detail.all_results if detail else []:
+            x, y, w, h = item.box
+            cx, cy = x + w // 2, y + h // 2
+            if re.fullmatch(r"[★☆]{2,3}", item.text):
+                node = "主线_读取关卡号"
+                digit = self.context.run_recognition(node, image, {
+                    node: {"roi": [cx - 23, cy - 87, 46, 38]},
+                })
+                if digit and digit.hit:
+                    levels[digit.best_result.text] = (cx, cy - 36)
+            elif re.fullmatch(r"[1-9]|[12][0-9]|30", item.text):
+                levels.setdefault(item.text, (cx, cy + 32))
+        return levels
+
+    def open_level(self, level):
+        last = None
+        for step in range(MAX_MAP_SWIPES + 1):
+            image = self.capture()
+            if not self.recognized("主线_点击星系", image):
+                _log("未确认世界地图，停止选关")
+                return False
+            levels = self.visible_levels(image)
+            _log(f"寻找第{level}关，当前可见关卡={list(levels)}")
+            if str(level) in levels:
+                self.click(levels[str(level)], wait=0.7)
+                return True
+            if not levels or step == MAX_MAP_SWIPES or last == levels:
+                _log(f"无法继续定位第{level}关，停止滑动")
+                return False
+            last = levels
+            direction = "主线_滑回起点" if level < min(map(int, levels)) else "主线_滑动寻找关卡"
+            if not self.run_chain(direction):
+                return False
+
     def navigate(self, world, mode, level, from_map=False):
+        if not from_map and not self.enter_world(world):
+            return False
+        if not self.open_level(level):
+            return False
         mode_text = "简单" if mode == "normal" else "困难"
         if world == "月球基地" and mode == "hard":
             mode_text = "专家"
         override = {
-            "主线_寻找世界": {"expected": [world]},
-            "主线_寻找关卡": {"expected": [str(level)]},
+            "主线_核对关卡": {"expected": [rf"第\s*{level}\s*天"]},
             "主线_选择模式": {"expected": [mode_text]},
         }
-        entry = "主线_寻找关卡入口" if from_map else "主线_点击星系"
-        ok = self.run_chain(entry, override)
+        ok = self.run_chain("主线_核对关卡", override)
         _log(f"导航 {world} {mode} 第{level}关 from_map={from_map} -> {ok}")
         return ok
 
@@ -222,11 +355,26 @@ class _Pusher:
         if not plants:
             _log("阵容为空，跳过选卡")
             return True
-        if not self.recognized("主线_识别选卡界面"):
-            _log("未识别到选卡界面（可能是锁卡/传送带关），跳过选卡")
-            return True
-        ok = self.run_chain("主线_选卡", {
-            "主线_选卡": {"custom_action_param": {"植物列表": plants}},
+        # 首通剧情的对话框会在左右两侧交替出现。
+        for _ in range(30):
+            image = self.capture()
+            if self.recognized("主线_识别选卡界面", image):
+                break
+            if self.recognized("主线_剧情对话", image):
+                if not self.run_chain("主线_剧情对话"):
+                    return False
+                continue
+            if self.recognized("主线_识别战斗界面", image):
+                _log("已直接进入战斗，跳过选卡")
+                return True
+            time.sleep(0.6)
+        else:
+            _log("未识别到选卡或战斗界面，停止推图")
+            return False
+        ok = self.run_chain("主线_清空卡牌", {
+            "主线_选卡": {"custom_action_param": {
+                "植物列表": plants, "最多重试": 2, "占位填充": False,
+            }},
         })
         _log(f"选卡 {plants} -> {ok}")
         return ok
@@ -264,15 +412,33 @@ class _Pusher:
     def battle(self, plants):
         """战斗循环，返回 'win' / 'lose' / 'timeout'。"""
         plan = self.layout_plan(plants)
-        _log(f"战斗开始，阵容 {plants}，种植计划 {len(plan)} 步")
-        start = time.time()
-        last_bean = 0.0
-        idx = 0
-        while time.time() - start < LEVEL_TIMEOUT:
+        # 有界等待真实战场（暂停+加速双特征）；选卡页/弹窗期间绝不操作
+        wait_start = time.monotonic()
+        while not self.recognized("主线_识别战斗界面"):
             if self.recognized("主线_识别胜利"):
                 return "win"
-            if self.recognized("主线_识别失败"):
+            if time.monotonic() - wait_start > 60:
+                _log("60 秒未进入真实战场，停止操作（可能仍在选卡页）")
+                return "unknown"
+            time.sleep(0.8)
+        _log(f"战斗开始，阵容 {plants}，种植计划 {len(plan)} 步")
+        start = last_seen = time.monotonic()
+        last_bean = 0.0
+        idx = 0
+        while time.monotonic() - start < LEVEL_TIMEOUT:
+            image = self.capture()
+            if self.recognized("主线_识别胜利", image):
+                return "win"
+            if self.recognized("主线_识别失败", image):
                 return "lose"
+            if self.recognized("主线_识别选卡界面", image) or \
+                    not self.recognized("主线_识别战斗界面", image):
+                if time.monotonic() - last_seen > 15:
+                    _log("连续 15 秒未识别到战斗界面，停止操作")
+                    return "unknown"
+                time.sleep(0.5)
+                continue
+            last_seen = time.monotonic()
             self.collect_sun()
             # 每轮尝试种 3 步；卡冷却/阳光不足时点击无效，下一轮重试。
             # 计划走完后从头再走一遍（补种被吃的植物）。
@@ -282,9 +448,9 @@ class _Pusher:
                 slot, col, row = plan[idx % len(plan)]
                 self.plant_at(slot, col, row)
                 idx += 1
-            if time.time() - last_bean > BEAN_INTERVAL:
+            if time.monotonic() - last_bean > BEAN_INTERVAL:
                 self.use_bean(plan, plants)
-                last_bean = time.time()
+                last_bean = time.monotonic()
             time.sleep(1.0)
         return "timeout"
 
@@ -301,56 +467,34 @@ class _Pusher:
         from_map = False
         while done < count:
             plants, special, source = self.lineup_for(world, mode, level)
-            if plants and not (set(plants) & SUN_PLANTS) \
-                    and not (set(special) & NO_SELECT_SPECIALS):
-                _log("阵容无阳光植物，补向日葵到首位（通用策略，非攻略原文）")
-                plants = ["向日葵"] + [p for p in plants if p != "向日葵"]
-                plants = plants[:8]
+            if not (set(special) & NO_SELECT_SPECIALS):
+                plants = self.fill_lineup(world, plants)
             _log(f"{world} {mode} 第{level}关 阵容={plants} "
                  f"special={special} 来源={source}")
-            attempt = 0
-            while True:
-                if not self.navigate(world, mode, level, from_map=from_map):
-                    _log("导航失败，停止推图（见 docs 校准清单）")
-                    return done > 0
+            if not self.navigate(world, mode, level, from_map=from_map):
+                _log("导航失败，停止推图")
+                return False
+            for attempt in range(retries + 1):
                 if set(special) & NO_SELECT_SPECIALS:
                     _log(f"特殊关卡 {special}，不选卡")
-                else:
-                    self.select_plants(plants)
+                elif not self.select_plants(plants):
+                    return False
                 result = self.battle(plants)
                 _log(f"第{level}关结果: {result}（尝试 {attempt + 1}）")
                 if result == "win":
-                    self.run_chain("主线_点击继续")
+                    if not self.run_chain("主线_点击继续"):
+                        return False
                     time.sleep(2)
                     done += 1
                     level += 1
                     from_map = True
                     break
-                attempt += 1
-                if attempt > retries:
-                    _log(f"第{level}关失败且重试耗尽，停止推图")
-                    return done > 0
-                # 失败后优先点「重新挑战」直接重开本关；
-                # 点不到则回地图重新导航。
-                if self.recognized("主线_识别失败"):
-                    self.run_chain("主线_点击重新挑战")
-                    # 重新挑战后通常回到选卡界面
-                    if not (set(special) & NO_SELECT_SPECIALS):
-                        self.select_plants(plants)
-                    result = self.battle(plants)
-                    _log(f"第{level}关重开结果: {result}")
-                    if result == "win":
-                        self.run_chain("主线_点击继续")
-                        time.sleep(2)
-                        done += 1
-                        level += 1
-                        from_map = True
-                        break
-                    attempt += 1
-                    if attempt > retries:
-                        _log(f"第{level}关失败且重试耗尽，停止推图")
-                        return done > 0
-                from_map = True
+                if result == "unknown" or attempt == retries:
+                    return False
+                if result == "lose" and self.run_chain("主线_点击重新挑战"):
+                    continue
+                if not self.navigate(world, mode, level, from_map=True):
+                    return False
         _log(f"推图完成，共通关 {done} 关，下一关 {world} 第{level}关")
         return True
 
@@ -360,6 +504,9 @@ class MainlinePush(CustomAction):
     def run(self, context: Context, argv: CustomAction.RunArg):
         try:
             ok = _Pusher(context).push()
+        except _Stopped:
+            _log("收到停止请求，已终止推图")
+            ok = False
         except Exception as e:
             _log(f"推图异常: {e!r}")
             ok = False

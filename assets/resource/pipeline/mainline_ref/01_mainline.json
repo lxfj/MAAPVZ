@@ -2,7 +2,7 @@
     // 主线自动推图（beta）：入口链只负责收集 option 参数，真正的
     // 导航/选卡/战斗循环在 agent/mainline_push.py 的 MainlinePush 里，
     // 它用 run_task 跑本文件下方的子链节点，并按关卡覆盖
-    // 主线_寻找世界 / 主线_寻找关卡 / 主线_选择模式 的 expected 与
+    // 主线_核对关卡 / 主线_选择模式 的 expected 与
     // 主线_选卡 的 custom_action_param（植物列表来自 agent/mainline_lineups.json）。
     //
     // ★ 参数节点一人一个写入者：每个 option 只覆盖自己那个
@@ -13,10 +13,30 @@
         "action": "DoNothing",
         "focus": "主线自动推图",
         "next": [
-            "[JumpBack]定位_不在主界面",
-            "[JumpBack]定位_主界面_非主界面元素",
+            "[JumpBack]主线_收起世界详情",
+            "[JumpBack]主线_关闭弹窗",
             "主线推图_参数_世界"
         ]
+    },
+    // 从上一次中断的星系页恢复。不要让通用回主页流程反复打开未解锁的世界。
+    "主线_收起世界详情": {
+        "recognition": "OCR",
+        "roi": [530, 590, 235, 80],
+        "expected": ["^进入$", "立即解锁"],
+        "action": "Click",
+        "target": [39, 35],
+        "focus": "返回星系列表",
+        "max_hit": 1,
+        "post_delay": 1200
+    },
+    "主线_关闭弹窗": {
+        "recognition": "TemplateMatch",
+        "template": ["back_to_home/global/叉叉.png", "back_to_home/global/叉叉_异格.png"],
+        "roi": [660, 0, 620, 240],
+        "threshold": [0.9],
+        "action": "Click",
+        "max_hit": 4,
+        "post_delay": 700
     },
     "主线推图_参数_世界": {
         "action": "Custom",
@@ -75,185 +95,122 @@
         "next": []
     },
 
-    // ================= 导航子链（agent 用 run_task 调用） =================
-    // 主界面 -> 星系 -> 找世界（OCR 世界名，expected 由 agent 覆盖）
-    // -> 进入 -> 滑回起点 -> 找关卡（OCR 关卡号，expected 由 agent 覆盖）
-    // -> 选模式（OCR 简单/困难，expected 由 agent 覆盖）-> 开始战斗。
+    // 世界和关卡的翻页由 agent 计数。未确认页面时不允许滑动。
     "主线_点击星系": {
         "recognition": "TemplateMatch",
-        "template": [
-            "get_gold_coins/星系.png"
-        ],
+        "template": ["get_gold_coins/星系.png"],
+        "roi": [1120, 595, 160, 125],
+        "threshold": [0.8],
+        "timeout": 5000,
         "focus": "点击星系",
         "action": "Click",
-        "post_delay": 3000,
-        "next": [
-            "主线_寻找世界",
-            "主线_滑动寻找世界"
-        ]
+        "target": [1197, 673],
+        "post_delay": 2200
     },
     "主线_寻找世界": {
         "recognition": "OCR",
-        "expected": [],
-        "roi": [
-            371,
-            400,
-            542,
-            200
-        ],
-        "focus": "寻找世界",
-        "action": "Click",
-        "post_wait_freezes": 1000,
-        "next": [
-            "主线_进入世界",
-            "主线_寻找世界"
-        ]
+        "roi": [515, 449, 250, 85],
+        "expected": []
     },
     "主线_滑动寻找世界": {
-        "timeout": 1500,
         "action": "Swipe",
-        "begin": [
-            637,
-            572,
-            5,
-            9
-        ],
-        "end": [
-            366,
-            576,
-            3,
-            2
-        ],
+        "begin": [637, 572, 5, 9],
+        "end": [366, 576, 3, 2],
         "end_hold": 50,
         "post_delay": 1000,
-        "max_hit": 40,
-        "focus": "滑动寻找世界",
-        "next": [
-            "主线_寻找世界",
-            "主线_滑动寻找世界"
-        ]
+        "focus": "滑动寻找世界"
+    },
+    "主线_选择浮岛": {
+        "action": "LongPress",
+        "target": [640, 352],
+        "duration": 130,
+        "post_delay": 900,
+        "next": ["主线_进入世界"]
     },
     "主线_进入世界": {
         "recognition": "OCR",
-        "expected": [
-            "进入"
-        ],
-        "roi": [
-            536,
-            592,
-            229,
-            69
-        ],
+        "expected": ["^进入$"],
+        "roi": [536, 592, 229, 69],
+        "timeout": 4000,
         "focus": "进入世界",
         "action": "Click",
-        "post_wait_freezes": 2000,
-        "next": [
-            "主线_滑回起点",
-            "主线_寻找关卡入口"
-        ]
+        "post_delay": 2500
     },
-    // 进世界后先无条件左滑回起点（max_hit 耗尽后才落到寻找关卡入口），
-    // 与 auto_play 的 自动打关_滑回起点 同款思路，只是没有起点特征图可停。
-    // ⚠️ 需实机校准：滑动次数够不够滑到第一关、会不会滑过头触发别的界面。
     "主线_滑回起点": {
         "action": "Swipe",
-        "begin": [
-            174,
-            445
-        ],
-        "end": [
-            1183,
-            383
-        ],
+        "begin": [174, 445],
+        "end": [1183, 383],
         "end_hold": 100,
-        "repeat_delay": 100,
-        "max_hit": 15,
-        "focus": "滑回世界起点",
-        "next": [
-            "主线_滑回起点",
-            "主线_寻找关卡入口"
-        ]
+        "post_delay": 800,
+        "focus": "向前寻找关卡"
     },
-    "主线_寻找关卡入口": {
-        "recognition": "DirectHit",
-        "action": "DoNothing",
-        "next": [
-            "主线_寻找关卡",
-            "主线_滑动寻找关卡"
-        ]
-    },
-    // OCR 关卡号并点击。⚠️ 需实机校准：地图上关卡号字号/颜色 OCR 是否稳定、
-    // 点数字中心是否等同点关卡按钮；不稳时改用各世界关卡按钮模板图
-    // （缺图清单见 docs/zh_cn/主线自动推图.md，预留目录 image/mainline_ref/）。
     "主线_寻找关卡": {
         "recognition": "OCR",
-        "expected": [],
-        "focus": "寻找关卡",
-        "action": "Click",
-        "post_delay": 2000,
-        "next": [
-            "主线_选择模式",
-            "主线_寻找关卡"
-        ]
+        "roi": [150, 160, 1100, 440],
+        "expected": []
+    },
+    "主线_读取关卡号": {
+        "recognition": "OCR",
+        "only_rec": true,
+        "expected": ["^([1-9]|[12][0-9]|30)$"],
+        "threshold": 0.6
     },
     "主线_滑动寻找关卡": {
         "action": "Swipe",
-        "begin": [
-            1183,
-            383
-        ],
-        "end": [
-            174,
-            445
-        ],
+        "begin": [1183, 383],
+        "end": [174, 445],
         "end_hold": 100,
         "post_delay": 800,
-        "max_hit": 40,
-        "focus": "滑动寻找关卡",
-        "next": [
-            "主线_寻找关卡",
-            "主线_滑动寻找关卡"
-        ]
+        "focus": "向后寻找关卡"
     },
-    // 简单按钮 roi 取自 埃及1_埃及第一天_简单模式；困难按钮位置未实测，
-    // roi 放宽到中部区域。⚠️ 需实机校准困难/专家按钮位置与文案。
+    // 标题必须出现完整的“第 N 天”，防止 1 匹配到 10 / 11 等。
+    "主线_核对关卡": {
+        "recognition": "OCR",
+        "roi": [410, 72, 460, 71],
+        "expected": [],
+        "timeout": 4500,
+        "focus": "核对关卡",
+        "next": ["主线_选择模式"]
+    },
     "主线_选择模式": {
         "recognition": "OCR",
         "expected": [],
-        "roi": [
-            473,
-            200,
-            514,
-            200
-        ],
+        "roi": [660, 200, 333, 300],
+        "timeout": 4000,
         "focus": "选择模式",
         "action": "Click",
-        "post_delay": 1000,
-        "next": [
-            "主线_开始战斗_关卡页",
-            "主线_选择模式"
-        ]
+        "post_delay": 800,
+        "next": ["主线_开始战斗_关卡页"]
     },
     "主线_开始战斗_关卡页": {
         "recognition": "OCR",
-        "expected": [
-            "开始战斗"
-        ],
-        "roi": [
-            512,
-            510,
-            261,
-            88
-        ],
+        "expected": ["开始战斗"],
+        "roi": [512, 510, 261, 88],
+        "timeout": 4000,
         "focus": "开始战斗",
         "action": "Click",
-        "post_wait_freezes": 4000,
-        "next": []
+        "post_delay": 3000
     },
 
     // ================= 选卡子链 =================
+    "主线_剧情对话": {
+        "recognition": "OCR",
+        "expected": ["点击继续游戏"],
+        "roi": [285, 302, 710, 78],
+        "action": "Click",
+        "post_delay": 600,
+        "timeout": 1500
+    },
     // 复用 SelectPlants（局内 8 槽选卡），植物列表由 agent 按
     // mainline_lineups.json 覆盖 custom_action_param。
+    "主线_清空卡牌": {
+        "recognition": "Or",
+        "any_of": ["碎片挑战_识别清空卡牌_ref"],
+        "action": "Click",
+        "post_delay": 650,
+        "timeout": 3000,
+        "next": ["主线_选卡"]
+    },
     "主线_选卡": {
         "action": "Custom",
         "custom_action": "SelectPlants",
@@ -265,6 +222,7 @@
         ]
     },
     "主线_开始战斗_选卡页": {
+        "timeout": 5000,
         "recognition": "OCR",
         "expected": [
             "开始战斗"
@@ -283,10 +241,23 @@
 
     // ================= agent 轮询识别节点（无 action） =================
     "主线_识别选卡界面": {
-        "recognition": "OCR",
-        "expected": [
-            "选择你的植物"
-        ]
+        "recognition": "Or",
+        "any_of": ["碎片挑战_确认选卡_ref"]
+    },
+    // 选卡页也有暂停按钮，必须暂停+加速双特征才算真实战场
+    "主线_识别战斗界面": {
+        "recognition": "And",
+        "all_of": ["主线_识别暂停", "主线_识别加速"]
+    },
+    "主线_识别暂停": {
+        "recognition": "TemplateMatch",
+        "template": ["general/暂停.png"],
+        "roi": [1030, 0, 250, 130]
+    },
+    "主线_识别加速": {
+        "recognition": "TemplateMatch",
+        "template": ["general/加速.png"],
+        "roi": [1126, 5, 76, 73]
     },
     // 胜利结算「继续」roi 取自 埃及1_胜利。
     "主线_识别胜利": {
@@ -302,6 +273,7 @@
         ]
     },
     "主线_点击继续": {
+        "timeout": 5000,
         "recognition": "OCR",
         "expected": [
             "继续"
@@ -327,6 +299,7 @@
         ]
     },
     "主线_点击重新挑战": {
+        "timeout": 5000,
         "recognition": "OCR",
         "expected": [
             "重新挑战",
